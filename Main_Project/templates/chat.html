@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>PilotAI – LLM Aggregator + Agents</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Main stylesheet (your existing CSS file) -->
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/styles.css') }}"
+    />
+
+    <!-- Flowbite -->
+    <link
+      href="https://cdn.jsdelivr.net/npm/flowbite@2.5.2/dist/flowbite.min.css"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/flowbite@2.5.2/dist/flowbite.min.js"></script>
+
+    <!-- Markdown renderer -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <!-- PrismJS for code highlighting -->
+    <link
+      href="https://cdn.jsdelivr.net/npm/prismjs/themes/prism-tomorrow.min.css"
+      rel="stylesheet"
+    />
+
+    <style>
+      /* --- small UI touches on top of your CSS --- */
+
+      .message-body {
+        max-width: 80%;
+      }
+
+      .message-body.has-image {
+        max-width: 460px;
+      }
+        padding: 10px 12px;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .message.user .message-text {
+        background-color: #e5e7eb;
+      }
+
+      .message.system .message-text {
+        background-color: #f9fafb;
+      }
+
+      .message-text h1,
+      .message-text h2,
+      .message-text h3 {
+        margin-top: 8px;
+        margin-bottom: 4px;
+      }
+
+      .message-text ul {
+        margin-left: 18px;
+        margin-top: 4px;
+        margin-bottom: 4px;
+      }
+
+      .message-text li {
+        margin-bottom: 3px;
+      }
+
+      .message-text pre {
+        margin-top: 8px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        overflow-x: auto;
+      }
+
+      .code-block-wrapper {
+        position: relative;
+        margin-top: 8px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+
+      .code-block-wrapper pre {
+        margin: 0;
+      }
+
+      .code-copy-btn {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        padding: 3px 8px;
+        font-size: 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 163, 184, 0.8);
+        background: rgba(15, 23, 42, 0.85);
+        color: #e5e7eb;
+        cursor: pointer;
+        opacity: 0.85;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+      }
+
+      .code-copy-btn:hover {
+        opacity: 1;
+        transform: translateY(-1px);
+      }
+
+      .thinking {
+        opacity: 0.8;
+        font-style: italic;
+      }
+
+      #input {
+        min-height: 38px;
+        max-height: 140px;
+        overflow-y: auto;
+      }
+
+      .message:hover .message-text {
+        box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.25);
+      }
+
+      .topbar-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .agent-select {
+        min-width: 170px;
+        height: 36px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid #e5e7eb;
+        background: #f9fafb;
+        font-size: 13px;
+      }
+
+      .message-body.has-image {
+        max-width: 460px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="app-layout">
+      <!-- ========== LEFT SIDEBAR (Slack-style) ========== -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-logo">
+            <img
+              src="{{ url_for('static', filename='img/slack-brands-solid.svg') }}"
+              alt="logo"
+            />
+            <div>
+              <div class="logo-title">PilotAI</div>
+              <div class="logo-subtitle">LLM + Agents</div>
+            </div>
+          </div>
+          <button id="newChatBtn" class="btn-primary full-width">
+            + New Chat
+          </button>
+        </div>
+
+        <div class="sidebar-section">
+          <div class="sidebar-section-title">Sessions</div>
+          <ul id="conversationList" class="conversation-list"></ul>
+        </div>
+
+        <div class="sidebar-section small">
+          <div class="sidebar-section-title">Session Insights</div>
+          <div class="sidebar-metrics">
+            <div>
+              <div class="metric-label">Messages</div>
+              <div id="metricMessages" class="metric-value">0</div>
+            </div>
+            <div>
+              <div class="metric-label">Models used</div>
+              <div id="metricModels" class="metric-value">0</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ========== MAIN AREA (Chat window) ========== -->
+      <main class="main">
+        <!-- Topbar -->
+        <header class="topbar">
+          <div>
+            <h1 class="topbar-title">Chat Workspace</h1>
+            <p class="topbar-sub">
+              Talk to models or agents from one interface.
+            </p>
+          </div>
+
+          <div class="topbar-controls">
+            <!-- Agent selector -->
+            <div class="toggle-group">
+              <label class="toggle-label" for="agentMode">
+                Agent
+                <span class="toggle-caption">
+                  Choose assistant behavior
+                </span>
+              </label>
+              <select id="agentMode" class="agent-select">
+                <option value="default">General Chat</option>
+                <option value="research">Research Agent</option>
+                <option value="writer">Writing Agent</option>
+                <option value="coder">Coding Agent</option>
+                <option value="analyst">Data Analyst</option>
+              </select>
+            </div>
+
+            <!-- Smart selector -->
+            <div class="toggle-group">
+              <label class="toggle-label" for="useClassifier">
+                Smart Selector
+                <span class="toggle-caption">
+                  Pick best model for each prompt
+                </span>
+              </label>
+              <label class="switch">
+                <input type="checkbox" id="useClassifier" checked />
+                <span class="slider round"></span>
+              </label>
+            </div>
+
+            <!-- Active model pill -->
+            <div class="pill">
+              <span class="pill-label">Active model</span>
+              <span id="activeModelLabel" class="pill-value">
+                Gemini Flash (Free)
+              </span>
+            </div>
+
+            <!-- Theme toggle -->
+            <button id="themeToggle" class="btn-outline theme-toggle-btn">
+              <span id="themeIcon" class="icon">🌙</span>
+              <span id="themeText">Dark mode</span>
+            </button>
+
+            <!-- Model drawer button -->
+            <button
+              class="btn-outline"
+              type="button"
+              data-drawer-target="drawer-right"
+              data-drawer-show="drawer-right"
+              data-drawer-placement="right"
+              aria-controls="drawer-right"
+            >
+              ⚙ Model settings
+            </button>
+          </div>
+        </header>
+
+        <!-- Stats row -->
+        <section class="stats-row">
+          <div class="stat-card">
+            <div class="stat-label">Session Cost Tier</div>
+            <div id="statCostTier" class="stat-value">
+              Auto – cheapest → premium by difficulty
+            </div>
+            <div class="stat-foot">
+              Uses free & budget models first; upgrades only when needed.
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Current Mode</div>
+            <div id="statMode" class="stat-value">Smart selection</div>
+            <div class="stat-foot">Switch off to lock a single model.</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Last Model</div>
+            <div id="statLastModel" class="stat-value">–</div>
+            <div class="stat-foot">Updated after each answer.</div>
+          </div>
+        </section>
+
+        <!-- Chat area (compact, no extra stuff above messages) -->
+        <section class="chat-wrapper">
+          <div id="messages" class="messages"></div>
+
+          <div class="input-container">
+            <div class="input-inner">
+              <textarea
+                id="input"
+                rows="1"
+                placeholder="Ask anything… (Shift + Enter for newline)"
+              ></textarea>
+              <button id="send" class="btn-primary icon-only" type="button">
+                <img
+                  src="{{ url_for('static', filename='img/paper-plane-solid.svg') }}"
+                  alt="send"
+                />
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ========== RIGHT DRAWER: MODEL SETTINGS (restored) ========== -->
+    <div
+      id="drawer-right"
+      class="fixed top-0 right-0 z-40 h-screen p-4 overflow-y-auto transition-transform translate-x-full bg-white w-80 dark:bg-gray-800"
+      tabindex="-1"
+      aria-labelledby="drawer-right-label"
+    >
+      <div class="drawer-header">
+        <h2 id="drawer-right-label">Model router settings</h2>
+        <button
+          type="button"
+          data-drawer-hide="drawer-right"
+          aria-controls="drawer-right"
+          class="drawer-close"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="modelForm" class="drawer-body">
+        <label for="agentModel" class="drawer-label">Manual model</label>
+        <select id="agentModel" class="drawer-select">
+          <optgroup label="Free">
+            <option value="gemini_flash">Gemini Flash (Free)</option>
+            <option value="groq_llama_8b">Groq Llama 3.1 8B (Free)</option>
+          </optgroup>
+          <optgroup label="Budget">
+            <option value="mistral_small">Mistral Small (Low cost)</option>
+          </optgroup>
+          <optgroup label="Balanced">
+            <option value="gpt4o_mini">GPT-4o Mini (Medium)</option>
+          </optgroup>
+          <optgroup label="Premium">
+            <option value="gpt4o">GPT-4o (High)</option>
+            <option value="claude_sonnet">Claude 3.5 Sonnet (Very high)</option>
+          </optgroup>
+        </select>
+
+        <p class="drawer-help">
+          Smart Selector uses Gemini Flash to classify your prompt as simple /
+          medium / hard and routes to a cheaper or more powerful model
+          automatically.
+        </p>
+
+        <button type="submit" class="btn-primary full-width">
+          Save & close
+        </button>
+      </form>
+    </div>
+
+    <!-- ========== JS: THEME, STATE, CHAT, AGENTS ========== -->
+    <script>
+      // ---------- THEME MANAGER ----------
+      const themeToggleBtn = document.getElementById("themeToggle");
+      const themeIcon = document.getElementById("themeIcon");
+      const themeText = document.getElementById("themeText");
+      const THEME_KEY = "pilotai_theme";
+
+      function applyTheme(theme) {
+        const root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+
+        if (theme === "dark") {
+          themeIcon.textContent = "☀️";
+          themeText.textContent = "Light mode";
+        } else {
+          themeIcon.textContent = "🌙";
+          themeText.textContent = "Dark mode";
+        }
+        localStorage.setItem(THEME_KEY, theme);
+      }
+
+      const savedTheme = localStorage.getItem(THEME_KEY) || "light";
+      applyTheme(savedTheme);
+
+      themeToggleBtn.addEventListener("click", () => {
+        const current =
+          document.documentElement.getAttribute("data-theme") || "light";
+        const next = current === "light" ? "dark" : "light";
+        applyTheme(next);
+      });
+
+      // ---------- ELEMENTS / STATE ----------
+      const messagesContainer = document.getElementById("messages");
+      const inputField = document.getElementById("input");
+      const sendButton = document.getElementById("send");
+      const newChatBtn = document.getElementById("newChatBtn");
+      const conversationList = document.getElementById("conversationList");
+      const modelSelect = document.getElementById("agentModel");
+      const smartToggle = document.getElementById("useClassifier");
+      const agentSelect = document.getElementById("agentMode");
+
+      const activeModelLabel = document.getElementById("activeModelLabel");
+      const statCostTier = document.getElementById("statCostTier");
+      const statMode = document.getElementById("statMode");
+      const statLastModel = document.getElementById("statLastModel");
+      const metricMessages = document.getElementById("metricMessages");
+      const metricModels = document.getElementById("metricModels");
+
+      const STORAGE_KEY = "pilotai_conversations_v1";
+      let conversations = [];
+      let currentConversationId = null;
+      let activeModelKey = "gemini_flash";
+      let thinkingInterval = null;
+
+      // ---------- CONVERSATION STORAGE ----------
+      function loadConversations() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          conversations = raw ? JSON.parse(raw) : [];
+        } catch {
+          conversations = [];
+        }
+        renderConversationList();
+      }
+
+      function saveConversations() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      }
+
+      function createConversation(firstMessage) {
+        const id = "conv_" + Date.now();
+        const conv = {
+          id,
+          title: firstMessage.slice(0, 40) || "New chat",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          messages: [],
+          modelsUsed: [],
+        };
+        conversations.unshift(conv);
+        currentConversationId = id;
+        saveConversations();
+        renderConversationList();
+        return conv;
+      }
+
+      function getCurrentConversation() {
+        return conversations.find((c) => c.id === currentConversationId) || null;
+      }
+
+      function setActiveModelLabel(key) {
+        const map = {
+          gemini_flash: "Gemini Flash (Free)",
+          groq_llama_8b: "Groq Llama 3.1 8B (Free)",
+          mistral_small: "Mistral Small (Low cost)",
+          gpt4o_mini: "GPT-4o Mini (Medium)",
+          gpt4o: "GPT-4o (High)",
+          claude_sonnet: "Claude 3.5 Sonnet (Very high)",
+        };
+        activeModelLabel.textContent =
+          map[key] || "Unknown model (" + key + ")";
+      }
+
+      function updateStats() {
+        const conv = getCurrentConversation();
+        if (!conv) {
+          metricMessages.textContent = "0";
+          metricModels.textContent = "0";
+          statLastModel.textContent = "–";
+          return;
+        }
+        metricMessages.textContent = conv.messages.length;
+        const distinctModels = new Set(conv.modelsUsed || []);
+        metricModels.textContent = distinctModels.size;
+        statLastModel.textContent =
+          conv.modelsUsed[conv.modelsUsed.length - 1] || "–";
+      }
+
+      function renderConversationList() {
+        conversationList.innerHTML = "";
+        if (!conversations.length) {
+          const empty = document.createElement("li");
+          empty.className = "conversation-empty";
+          empty.textContent = "No sessions yet. Start a new chat.";
+          conversationList.appendChild(empty);
+          return;
+        }
+
+        conversations.forEach((conv) => {
+          const li = document.createElement("li");
+          li.className =
+            "conversation-item" +
+            (conv.id === currentConversationId ? " active" : "");
+          li.onclick = () => {
+            currentConversationId = conv.id;
+            renderConversationList();
+            renderMessagesForConversation();
+          };
+
+          const title = document.createElement("div");
+          title.className = "conversation-title";
+          title.textContent = conv.title;
+
+          const meta = document.createElement("div");
+          meta.className = "conversation-meta";
+          const date = new Date(conv.updatedAt || conv.createdAt);
+          meta.textContent =
+            date.toLocaleTimeString() +
+            " • " +
+            (conv.messages?.length || 0) +
+            " msg";
+
+          li.appendChild(title);
+          li.appendChild(meta);
+          conversationList.appendChild(li);
+        });
+      }
+
+      function clearMessages() {
+        messagesContainer.innerHTML = "";
+      }
+
+      // ---------- MESSAGE RENDERING ----------
+      function enhanceMessageContent(container) {
+        if (window.Prism) {
+          Prism.highlightAllUnder(container);
+        }
+        const codeBlocks = container.querySelectorAll("pre > code");
+        codeBlocks.forEach((codeBlock) => {
+          const pre = codeBlock.parentElement;
+          if (pre.parentElement.classList.contains("code-block-wrapper"))
+            return;
+
+          const wrapper = document.createElement("div");
+          wrapper.classList.add("code-block-wrapper");
+          pre.parentNode.insertBefore(wrapper, pre);
+          wrapper.appendChild(pre);
+
+          const copyBtn = document.createElement("button");
+          copyBtn.className = "code-copy-btn";
+          copyBtn.textContent = "Copy";
+
+          copyBtn.addEventListener("click", () => {
+            navigator.clipboard
+              .writeText(codeBlock.textContent || "")
+              .then(() => {
+                const original = copyBtn.textContent;
+                copyBtn.textContent = "Copied";
+                setTimeout(() => (copyBtn.textContent = original), 1200);
+              })
+              .catch(() => {
+                copyBtn.textContent = "Error";
+                setTimeout(() => (copyBtn.textContent = "Copy"), 1200);
+              });
+          });
+
+          wrapper.appendChild(copyBtn);
+        });
+      }
+
+      function addMessageToUI(content, type, providerLabel, renderMarkdown = true, imageUrl = null) {
+        const wrapper = document.createElement("div");
+        wrapper.classList.add("message", type);
+
+        const avatar = document.createElement("div");
+        avatar.classList.add("message-avatar");
+        avatar.textContent = type === "user" ? "U" : "AI";
+
+        const body = document.createElement("div");
+        body.classList.add("message-body");
+
+        const header = document.createElement("div");
+        header.classList.add("message-header");
+
+        const name = document.createElement("span");
+        name.classList.add("profile-name");
+        name.textContent = type === "user" ? "You" : providerLabel || "Agent";
+
+        const time = document.createElement("span");
+        time.classList.add("timestamp");
+        time.textContent = new Date().toLocaleTimeString();
+
+        header.appendChild(name);
+        header.appendChild(time);
+
+        const text = document.createElement("div");
+        text.classList.add("message-text");
+
+        if (renderMarkdown && window.marked) {
+          text.innerHTML = marked.parse(content);
+          enhanceMessageContent(text);
+        } else {
+          text.textContent = content;
+        }
+
+        if (imageUrl) {
+          body.classList.add("has-image");
+          const imgWrapper = document.createElement("div");
+          imgWrapper.style.cssText = "margin-top:10px;";
+          const img = document.createElement("img");
+          img.src = imageUrl;
+          img.alt = "Generated image";
+          img.style.cssText = "width:400px;max-width:100%;border-radius:12px;display:block;box-shadow:0 4px 16px rgba(0,0,0,0.15);";
+          img.onerror = () => {
+            imgWrapper.innerHTML = `<a href="${imageUrl}" target="_blank" style="color:#6366f1;font-size:13px;">🖼 Click to view generated image</a>`;
+          };
+          imgWrapper.appendChild(img);
+          text.appendChild(imgWrapper);
+        }
+
+        body.appendChild(header);
+        body.appendChild(text);
+
+        wrapper.appendChild(avatar);
+        wrapper.appendChild(body);
+
+        messagesContainer.appendChild(wrapper);
+        messagesContainer.scrollTo({
+          top: messagesContainer.scrollHeight,
+          behavior: "smooth",
+        });
+
+        return wrapper;
+      }
+
+      function renderMessagesForConversation() {
+        clearMessages();
+        const conv = getCurrentConversation();
+        if (!conv) {
+          updateStats();
+          return;
+        }
+        conv.messages.forEach((m) => {
+          addMessageToUI(m.content, m.role, m.providerLabel, true, m.imageUrl || null);
+        });
+        updateStats();
+      }
+
+      function providerKeyToShortLabel(key) {
+        const map = {
+          gemini_flash: "Gemini Flash",
+          groq_llama_8b: "Groq Llama 8B",
+          mistral_small: "Mistral Small",
+          gpt4o_mini: "GPT-4o Mini",
+          gpt4o: "GPT-4o",
+          claude_sonnet: "Claude Sonnet",
+        };
+        return map[key] || key;
+      }
+
+      function startThinkingAnimation(textEl) {
+        if (!textEl) return;
+        let dots = 0;
+        thinkingInterval = setInterval(() => {
+          dots = (dots + 1) % 4;
+          textEl.textContent = "Thinking" + ".".repeat(dots);
+        }, 400);
+      }
+
+      function stopThinkingAnimation() {
+        if (thinkingInterval) {
+          clearInterval(thinkingInterval);
+          thinkingInterval = null;
+        }
+      }
+
+      // ---------- SEND MESSAGE ----------
+      async function handleSend() {
+        const text = inputField.value.trim();
+        if (!text) return;
+
+        let conv = getCurrentConversation();
+        if (!conv) {
+          conv = createConversation(text);
+        }
+
+        const userMsg = {
+          role: "user",
+          content: text,
+          providerKey: null,
+          providerLabel: "You",
+          createdAt: new Date().toISOString(),
+        };
+        conv.messages.push(userMsg);
+        conv.updatedAt = new Date().toISOString();
+        saveConversations();
+
+        addMessageToUI(userMsg.content, "user", userMsg.providerLabel);
+        inputField.value = "";
+        inputField.style.height = "auto";
+
+        const payload = {
+          message: text,
+          provider: activeModelKey,
+          use_classifier: smartToggle.checked,
+          agent: agentSelect ? agentSelect.value : "default",
+        };
+
+        // show "Thinking..." placeholder
+        const thinkingWrapper = addMessageToUI(
+          "Thinking…",
+          "system",
+          "Agent",
+          false
+        );
+        thinkingWrapper.classList.add("thinking");
+        const thinkingText = thinkingWrapper.querySelector(".message-text");
+        startThinkingAnimation(thinkingText);
+
+        try {
+          const res = await fetch("/send_message", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+
+          stopThinkingAnimation();
+          if (thinkingWrapper && thinkingWrapper.parentNode) {
+            thinkingWrapper.parentNode.removeChild(thinkingWrapper);
+          }
+
+          const finalProviderKey = data.final_provider || activeModelKey;
+          const providerLabel = providerKeyToShortLabel(finalProviderKey);
+
+          const botMsg = {
+            role: "system",
+            content: data.bot_response || "",
+            providerKey: finalProviderKey,
+            providerLabel,
+            imageUrl: data.image_url || null,
+            createdAt: new Date().toISOString(),
+          };
+          conv.messages.push(botMsg);
+          conv.modelsUsed.push(finalProviderKey);
+          conv.updatedAt = new Date().toISOString();
+          saveConversations();
+          renderConversationList();
+
+          addMessageToUI(botMsg.content, "system", providerLabel, true, data.image_url || null);
+          setActiveModelLabel(finalProviderKey);
+          statLastModel.textContent = providerLabel;
+          updateStats();
+        } catch (err) {
+          console.error(err);
+          stopThinkingAnimation();
+          if (thinkingWrapper && thinkingWrapper.parentNode) {
+            thinkingWrapper.parentNode.removeChild(thinkingWrapper);
+          }
+          addMessageToUI(
+            "Sorry, there was an error talking to the model.",
+            "system",
+            "Error"
+          );
+        }
+      }
+
+      sendButton.addEventListener("click", handleSend);
+
+      inputField.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          handleSend();
+        }
+      });
+
+      // auto-expand textarea
+      inputField.addEventListener("input", () => {
+        inputField.style.height = "auto";
+        inputField.style.height =
+          Math.min(inputField.scrollHeight, 140) + "px";
+      });
+
+      newChatBtn.addEventListener("click", () => {
+        currentConversationId = null;
+        clearMessages();
+        updateStats();
+      });
+
+      document
+        .getElementById("modelForm")
+        .addEventListener("submit", function (e) {
+          e.preventDefault();
+          activeModelKey = modelSelect.value;
+          setActiveModelLabel(activeModelKey);
+
+          statCostTier.textContent = smartToggle.checked
+            ? "Auto – cheapest → premium by difficulty"
+            : "Locked model – " + providerKeyToShortLabel(activeModelKey);
+
+          document
+            .getElementById("drawer-right")
+            .classList.add("translate-x-full");
+        });
+
+      smartToggle.addEventListener("change", () => {
+        statMode.textContent = smartToggle.checked
+          ? "Smart selection"
+          : "Manual model";
+        statCostTier.textContent = smartToggle.checked
+          ? "Auto – cheapest → premium by difficulty"
+          : "Locked model – " + providerKeyToShortLabel(activeModelKey);
+      });
+
+      // ---------- INIT ----------
+      loadConversations();
+      setActiveModelLabel(activeModelKey);
+      statMode.textContent = "Smart selection";
+      statCostTier.textContent =
+        "Auto – cheapest → premium by difficulty";
+    </script>
+
+    <!-- PrismJS scripts at the end -->
+    <script src="https://cdn.jsdelivr.net/npm/prismjs/prism.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-python.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-javascript.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-json.min.js"></script>
+  </body>
+</html>

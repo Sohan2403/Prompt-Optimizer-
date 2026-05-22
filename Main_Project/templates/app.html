@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>AI Chat</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    .chat-box { border: 1px solid #ccc; padding: 15px; height: 300px; overflow-y: auto; }
+    .user { color: blue; }
+    .bot { color: green; }
+    select, input, button { margin: 5px; }
+  </style>
+</head>
+<body>
+  <h2>Chat with AI</h2>
+
+  <label for="provider">Choose Model:</label>
+  <select id="provider">
+    <option value="mistral">Mistral</option>
+    <option value="gemini">Gemini</option>
+  </select>
+
+  <div class="chat-box" id="chatBox"></div>
+
+  <input type="text" id="messageInput" placeholder="Type your message..." size="50">
+  <button onclick="sendMessage()">Send</button>
+
+  <script>
+    async function sendMessage() {
+      const message = document.getElementById("messageInput").value;
+      const provider = document.getElementById("provider").value;
+      if (!message) return;
+
+      const chatBox = document.getElementById("chatBox");
+      chatBox.innerHTML += `<div class="user"><b>You:</b> ${message}</div>`;
+
+      const response = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, message })
+      });
+
+      const data = await response.json();
+      chatBox.innerHTML += `<div class="bot"><b>${provider}:</b> ${data.response}</div>`;
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      document.getElementById("messageInput").value = "";
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Environment
+.env
+*.env
+
+# Virtual environment
+Main_Project/Include/
+Main_Project/Lib/
+Main_Project/Scripts/
+Main_Project/pyvenv.cfg
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
